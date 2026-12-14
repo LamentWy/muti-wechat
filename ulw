@@ -1,0 +1,364 @@
+#!/bin/bash
+#
+# ulw - macOS 微信双开工具（个人用）
+#
+# 做法：把 /Applications/WeChat.app 复制成一份工作微信，用 PlistBuddy 把
+# application name 改成 work-wechat，并给它独立的 bundle id，最后 ad-hoc
+# 重签，让两个微信各自拥有独立的数据目录，可以同时登录两个账号。
+#
+# 依赖：macOS 自带的 bash、PlistBuddy、codesign。无第三方依赖。
+#
+set -euo pipefail
+
+VERSION="0.1.0"
+
+SOURCE_APP="${ULW_SOURCE:-/Applications/WeChat.app}"
+TARGET_APP="${ULW_TARGET:-/Applications/WeChat-Work.app}"
+APP_NAME="${ULW_NAME:-work-wechat}"
+BUNDLE_ID="${ULW_BUNDLE_ID:-com.tencent.xinWeChat.work}"
+
+PLIST_BUDDY="/usr/libexec/PlistBuddy"
+
+stage=""
+codesign_log=""
+
+log()  { printf '%s\n' "$*"; }
+die()  { printf 'ulw: %s\n' "$*" >&2; exit 1; }
+
+cleanup_stage() {
+    if [ -n "$stage" ]; then
+        rm -rf "$stage"
+        rm -f "$codesign_log"
+    fi
+}
+trap cleanup_stage EXIT
+
+purge_path() {
+    if [ -e "$1" ]; then
+        log "删除数据：$1"
+        rm -rf "$1" || die "删除失败：$1"
+    fi
+}
+
+usage() {
+    cat <<EOF
+ulw ${VERSION} - macOS 微信双开（个人用）
+
+用法：
+  ulw                       安装（若尚未安装）并启动工作微信
+  ulw install [--force]     复制 WeChat.app 并改名为 work-wechat
+  ulw launch                启动工作微信（未安装则先安装）
+  ulw status                查看安装与运行状态
+  ulw uninstall [--purge]   退出并删除工作微信；--purge 同时删除它的数据
+  ulw help                  显示本帮助
+
+安装做了什么：
+  ${SOURCE_APP}
+    -> ${TARGET_APP}
+  用 PlistBuddy 把 CFBundleName / CFBundleDisplayName 改为 ${APP_NAME}，
+  把 CFBundleIdentifier 改为 ${BUNDLE_ID}，然后 ad-hoc 重签。
+
+环境变量（可选，主要用于测试）：
+  ULW_SOURCE     源 app，默认 ${SOURCE_APP}
+  ULW_TARGET     目标 app，默认 ${TARGET_APP}
+  ULW_NAME       显示名称，默认 ${APP_NAME}
+  ULW_BUNDLE_ID  目标 bundle id，默认 ${BUNDLE_ID}
+EOF
+}
+
+plist_get() {
+    "$PLIST_BUDDY" -c "Print :$2" "$1" 2>/dev/null
+}
+
+plist_set() {
+    # $1 文件；$2 键；$3 字符串值
+    if "$PLIST_BUDDY" -c "Print :$2" "$1" >/dev/null 2>&1; then
+        "$PLIST_BUDDY" -c "Set :$2 $3" "$1" >/dev/null
+    else
+        "$PLIST_BUDDY" -c "Add :$2 string $3" "$1" >/dev/null
+    fi
+}
+
+resolve_path() {
+    local dir
+    dir=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
+    printf '%s/%s\n' "$dir" "$(basename "$1")"
+}
+
+validate_settings() {
+    case "$APP_NAME" in
+        ""|*[[:space:]]*) die "ULW_NAME 不能为空或包含空白字符：$APP_NAME" ;;
+        *'"'*|*'\\'*) die "ULW_NAME 不能包含引号或反斜杠：$APP_NAME" ;;
+    esac
+    case "$BUNDLE_ID" in
+        ""|*[!A-Za-z0-9.-]*) die "ULW_BUNDLE_ID 只能包含字母、数字、点、连字符：$BUNDLE_ID" ;;
+    esac
+}
+
+require_source() {
+    [ -d "$SOURCE_APP" ] || die "找不到源微信：$SOURCE_APP"
+    [ -f "$SOURCE_APP/Contents/Info.plist" ] ||
+        die "不是有效的 app bundle：$SOURCE_APP"
+    [ -x "$SOURCE_APP/Contents/MacOS/$(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleExecutable)" ] ||
+        die "源微信缺少可执行文件：$SOURCE_APP"
+    [ -x "$PLIST_BUDDY" ] || die "找不到 PlistBuddy：$PLIST_BUDDY"
+    command -v codesign >/dev/null 2>&1 || die "找不到 codesign"
+}
+
+running_pids() {
+    pgrep -f "^${TARGET_APP}/Contents/MacOS/WeChat$" 2>/dev/null || true
+}
+
+is_running() {
+    [ -n "$(running_pids)" ]
+}
+
+edit_bundle() {
+    local app="$1"
+    local plist="$app/Contents/Info.plist"
+    local strings
+
+    plist_set "$plist" CFBundleIdentifier "$BUNDLE_ID"
+    plist_set "$plist" CFBundleName "$APP_NAME"
+    plist_set "$plist" CFBundleDisplayName "$APP_NAME"
+    if [ "$(plist_get "$plist" CFBundleGetInfoString)" != "" ]; then
+        plist_set "$plist" CFBundleGetInfoString "$APP_NAME"
+    fi
+
+    # 本地化的 InfoPlist.strings 会覆盖 Info.plist 里的名字（Dock 上显示的
+    # “微信”就来自这里），必须一起改。
+    for strings in "$app"/Contents/Resources/*.lproj/InfoPlist.strings; do
+        [ -f "$strings" ] || continue
+        if [ "$(plist_get "$strings" CFBundleName)" != "" ]; then
+            plist_set "$strings" CFBundleName "$APP_NAME"
+        fi
+        if [ "$(plist_get "$strings" CFBundleDisplayName)" != "" ]; then
+            plist_set "$strings" CFBundleDisplayName "$APP_NAME"
+        fi
+    done
+}
+
+copy_bundle() {
+    local src="$1" dst="$2"
+    # APFS 上 clonefile 是瞬时的；其他文件系统回退到 ditto。
+    if cp -cR "$src" "$dst" 2>/dev/null; then
+        return 0
+    fi
+    rm -rf "$dst"
+    ditto "$src" "$dst"
+}
+
+sign_bundle() {
+    local app="$1"
+    codesign_log="${app}.codesign.log"
+    if ! codesign --force --sign - --preserve-metadata=entitlements,flags \
+        --timestamp=none "$app" 2>"$codesign_log"; then
+        cat "$codesign_log" >&2
+        die "重签失败：$app"
+    fi
+    rm -f "$codesign_log"
+    codesign_log=""
+    codesign --verify --deep --strict "$app" >/dev/null 2>&1 ||
+        die "签名校验失败：$app"
+}
+
+install_app() {
+    local force="$1"
+
+    validate_settings
+    require_source
+
+    local parent
+    parent=$(dirname "$TARGET_APP")
+    mkdir -p "$parent" || die "无法创建目录：$parent"
+
+    local source_real target_real
+    source_real=$(resolve_path "$SOURCE_APP") || die "无法解析源路径：$SOURCE_APP"
+    target_real=$(resolve_path "$TARGET_APP") || die "无法解析目标路径：$TARGET_APP"
+    [ "$source_real" != "$target_real" ] || die "源和目标不能是同一个 app"
+
+    if [ -e "$TARGET_APP" ]; then
+        if [ "$force" -ne 1 ]; then
+            log "已安装：${TARGET_APP}（如需重建：$0 install --force）"
+            return 0
+        fi
+        is_running && die "work-wechat 正在运行，请先退出后再重建"
+    fi
+
+    stage="${TARGET_APP}.new.$$"
+    rm -rf "$stage"
+
+    log "复制 ${SOURCE_APP} -> ${stage}"
+    copy_bundle "$SOURCE_APP" "$stage" || die "复制失败：$SOURCE_APP"
+
+    edit_bundle "$stage"
+    xattr -dr com.apple.quarantine "$stage" 2>/dev/null || true
+
+    log "重签（ad-hoc）..."
+    sign_bundle "$stage"
+
+    local backup=""
+    if [ -e "$TARGET_APP" ]; then
+        backup="${TARGET_APP}.old.$$"
+        mv "$TARGET_APP" "$backup" || die "无法替换旧版本：$TARGET_APP"
+    fi
+    if ! mv "$stage" "$TARGET_APP"; then
+        [ -n "$backup" ] && mv "$backup" "$TARGET_APP"
+        die "无法写入目标路径：$TARGET_APP"
+    fi
+    stage=""
+    [ -n "$backup" ] && rm -rf "$backup"
+
+    log "已安装：$TARGET_APP"
+    log "  名称：${APP_NAME}"
+    log "  bundle id：${BUNDLE_ID}"
+    log "  版本：$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString)"
+}
+
+quit_app() {
+    is_running || return 0
+
+    log "退出 ${APP_NAME}（pid $(running_pids | tr '\n' ' ')）"
+    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+
+    local i=0
+    while [ "$i" -lt 20 ] && is_running; do
+        sleep 0.5
+        i=$((i + 1))
+    done
+
+    if is_running; then
+        # shellcheck disable=SC2046
+        kill -TERM $(running_pids) 2>/dev/null || true
+        i=0
+        while [ "$i" -lt 10 ] && is_running; do
+            sleep 0.5
+            i=$((i + 1))
+        done
+    fi
+
+    if is_running; then
+        # shellcheck disable=SC2046
+        kill -KILL $(running_pids) 2>/dev/null || true
+        sleep 0.5
+    fi
+
+    is_running && die "${APP_NAME} 无法退出，请手动退出后重试"
+    return 0
+}
+
+launch_app() {
+    if [ ! -e "$TARGET_APP" ]; then
+        install_app 0
+    fi
+
+    if is_running; then
+        log "${APP_NAME} 已在运行，正在切换到它"
+        open "$TARGET_APP" || die "无法激活：$TARGET_APP"
+        return 0
+    fi
+
+    log "启动 ${APP_NAME}"
+    open "$TARGET_APP" || die "启动失败：$TARGET_APP"
+}
+
+status_app() {
+    log "ulw ${VERSION}"
+    printf '源微信      %s' "$SOURCE_APP"
+    if [ -f "$SOURCE_APP/Contents/Info.plist" ]; then
+        printf '（%s）\n' "$(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleShortVersionString)"
+    else
+        printf '（不存在）\n'
+    fi
+
+    printf '工作微信    %s' "$TARGET_APP"
+    if [ -f "$TARGET_APP/Contents/Info.plist" ]; then
+        printf '（%s）\n' "$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString)"
+        printf '  名称      %s\n' "$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleName)"
+        printf '  bundle id %s\n' "$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleIdentifier)"
+    else
+        printf '（未安装）\n'
+        return 0
+    fi
+
+    if is_running; then
+        printf '运行状态    运行中（pid %s）\n' "$(running_pids | tr '\n' ' ' | sed 's/ *$//')"
+    else
+        printf '运行状态    未运行\n'
+    fi
+
+    local container="$HOME/Library/Containers/$BUNDLE_ID"
+    if [ -d "$container" ]; then
+        printf '数据目录    %s\n' "$container"
+    else
+        printf '数据目录    尚未创建（首次启动后生成）\n'
+    fi
+}
+
+uninstall_app() {
+    local purge="$1"
+
+    if [ -e "$TARGET_APP" ]; then
+        quit_app
+        log "删除 ${TARGET_APP}"
+        rm -rf "$TARGET_APP" || die "无法删除：$TARGET_APP"
+    else
+        log "未安装：$TARGET_APP"
+    fi
+
+    if [ "$purge" -eq 1 ]; then
+        purge_path "$HOME/Library/Containers/$BUNDLE_ID"
+        purge_path "$HOME/Library/Preferences/$BUNDLE_ID.plist"
+        purge_path "$HOME/Library/Saved Application State/$BUNDLE_ID.savedState"
+        purge_path "$HOME/Library/Caches/$BUNDLE_ID"
+
+        local p
+        for p in "$HOME/Library/Group Containers/"*."$BUNDLE_ID"; do
+            [ -d "$p" ] && purge_path "$p"
+        done
+    fi
+
+    log "已卸载：$TARGET_APP"
+}
+
+main() {
+    local cmd="${1:-}"
+    case "$cmd" in
+        "")
+            install_app 0
+            launch_app
+            ;;
+        install)
+            case "${2:-}" in
+                "") install_app 0 ;;
+                --force|-f) install_app 1 ;;
+                *) die "未知参数：$2（install 只接受 --force）" ;;
+            esac
+            ;;
+        launch|start)
+            launch_app
+            ;;
+        status)
+            status_app
+            ;;
+        uninstall|remove)
+            case "${2:-}" in
+                "") uninstall_app 0 ;;
+                --purge) uninstall_app 1 ;;
+                *) die "未知参数：$2（uninstall 只接受 --purge）" ;;
+            esac
+            ;;
+        help|-h|--help)
+            usage
+            ;;
+        version|-V|--version)
+            log "ulw ${VERSION}"
+            ;;
+        *)
+            usage >&2
+            die "未知命令：$cmd"
+            ;;
+    esac
+}
+
+main "$@"

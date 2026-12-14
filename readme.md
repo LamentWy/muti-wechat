@@ -1,0 +1,45 @@
+# 微信多开工具-个人用
+
+微信可双开即可，一个生活微信，一个工作微信。
+
+使用 PlistBuddy 实现，工作微信的 application name 改为 work-wechat。
+
+目前仅支持本机(mbp)即可。
+
+## 用法
+
+```sh
+./ulw                      # 安装（若尚未安装）并启动工作微信
+./ulw install              # 只安装
+./ulw install --force      # 重建（需先退出工作微信）
+./ulw launch               # 只启动
+./ulw status               # 查看安装与运行状态
+./ulw uninstall            # 删除工作微信，保留聊天数据
+./ulw uninstall --purge    # 连工作微信的数据一起删除
+```
+
+想在任何目录直接使用：
+
+```sh
+ln -sf "$PWD/ulw" /usr/local/bin/ulw
+```
+
+## 它做了什么
+
+1. 用 `cp -cR`（APFS clone，1.4G 也只需要不到一秒）把
+   `/Applications/WeChat.app` 复制为 `/Applications/WeChat-Work.app`；
+2. 用 `PlistBuddy` 把 `CFBundleIdentifier` 改成
+   `com.tencent.xinWeChat.work`，把 `CFBundleName` / `CFBundleDisplayName`
+   （包括 `en` / `zh-Hans` / `zh-Hant` 各语言的 `InfoPlist.strings`）改成
+   `work-wechat`；
+3. 清掉 quarantine，用 `codesign --sign -` ad-hoc 重签并保留原 entitlements。
+
+独立 bundle id 让两份微信各自使用自己的沙盒数据目录
+（`~/Library/Containers/com.tencent.xinWeChat.work`），所以可以同时登录两个账号。
+
+## 注意
+
+- 首次启动工作微信需要扫码登录。
+- 微信自身更新后，工作微信可能被覆盖或名字失效，重新执行
+  `./ulw install --force` 即可；聊天数据在独立容器里，不会被清掉。
+- 重签后系统会把它当成新的 app，麦克风和摄像头等权限需要重新授权一次。
