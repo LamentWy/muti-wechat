@@ -38,6 +38,18 @@ curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.s
 curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash
 ```
 
+如果连不上 GitHub，但能通过其他方式拿到 `install.sh`：把 `install.sh` 和 `ulw` 放在同一目录后执行：
+
+```sh
+bash install.sh --with-app
+```
+
+如果只拿到了 `install.sh`，可以指向一个能访问的镜像地址来下载 `ulw`：
+
+```sh
+ULW_REPO_RAW="https://<你的镜像>/LamentWy/muti-wechat/main" bash install.sh --with-app
+```
+
 之后直接运行 `ulw` 即可安装（若尚未安装）并启动工作微信。
 
 ## 复制给 Agent 自动安装
