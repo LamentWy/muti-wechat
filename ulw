@@ -139,8 +139,11 @@ app_needs_resign() {
     esac
     ent=$(codesign -d --entitlements :- "$app" 2>/dev/null || true)
     case "$ent" in
-        *com.apple.application-identifier*) return 0 ;;
-        *) return 1 ;;
+        *com.apple.application-identifier*|*com.apple.developer.team-identifier*) return 0 ;;
+    esac
+    case "$ent" in
+        *com.apple.security.cs.disable-library-validation*) return 1 ;;
+        *) return 0 ;;
     esac
 }
 
@@ -187,6 +190,11 @@ sign_bundle() {
         plutil -lint "$entitlements_file" >/dev/null 2>&1; then
         "$PLIST_BUDDY" -c "Delete :com.apple.application-identifier" "$entitlements_file" >/dev/null 2>&1 || true
         "$PLIST_BUDDY" -c "Delete :com.apple.developer.team-identifier" "$entitlements_file" >/dev/null 2>&1 || true
+        if "$PLIST_BUDDY" -c "Print :com.apple.security.cs.disable-library-validation" "$entitlements_file" >/dev/null 2>&1; then
+            "$PLIST_BUDDY" -c "Set :com.apple.security.cs.disable-library-validation true" "$entitlements_file" >/dev/null
+        else
+            "$PLIST_BUDDY" -c "Add :com.apple.security.cs.disable-library-validation bool true" "$entitlements_file" >/dev/null
+        fi
         sign_args+=(--entitlements "$entitlements_file")
     else
         rm -f "$entitlements_file"
@@ -226,7 +234,7 @@ install_app() {
             elif [ "$(app_version_key "$SOURCE_APP")" != "$(app_version_key "$TARGET_APP")" ]; then
                 log "检测到版本不一致（源微信 $(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleShortVersionString)，工作微信 $(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString)），将使用本机微信版本重新生成"
             elif app_needs_resign "$TARGET_APP"; then
-                log "检测到旧签名包含不兼容的团队标识 entitlements，将重新签名：${TARGET_APP}"
+                log "检测到旧签名包含不兼容的 entitlements，将重新签名：${TARGET_APP}"
             else
                 log "已安装：${TARGET_APP}（如需重建：$0 install --force）"
                 return 0
