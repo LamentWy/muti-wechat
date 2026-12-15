@@ -21,7 +21,28 @@
 想在任何目录直接使用：
 
 ```sh
-ln -sf "$PWD/ulw" /usr/local/bin/ulw
+./install.sh               # 安装到 /usr/local/bin/ulw（不可写时安装到 ~/.local/bin/ulw）
+```
+
+## 复制给 Agent 自动安装
+
+把下面这段内容整段复制给 agent（Claude Code、Codex、opencode 等），它会在本机完成安装：
+
+```text
+请在这台 Mac 上帮我自动安装「微信多开工具 ulw」，按以下步骤执行：
+
+1. 运行命令安装 ulw 命令本身：
+   curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash
+   记下输出里的安装路径；如果该目录不在 PATH 中，后续命令改用该绝对路径。
+2. 运行 `ulw install`（或绝对路径）安装工作微信。
+3. 运行 `ulw status` 检查并汇报：ulw 安装路径、工作微信是否已安装，以及数据目录。
+
+约束：
+- 仅支持 macOS，且必须先存在 /Applications/WeChat.app；如果不存在，请停止并告诉我。
+- 不要修改或删除原版 /Applications/WeChat.app。
+- 不要使用 `--force` 或 `--purge`，除非我明确要求。
+- 如果 `ulw status` 显示工作微信已安装，不要重新复制，直接汇报状态。
+- 任何步骤失败就停止并说明原因，不要猜测或绕过。
 ```
 
 ## 它做了什么
