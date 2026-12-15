@@ -113,6 +113,16 @@ is_running() {
     [ -n "$(running_pids)" ]
 }
 
+app_version_key() {
+    local app="$1"
+    local plist="$app/Contents/Info.plist"
+    [ -f "$plist" ] || return 1
+    printf '%s|%s|%s\n' \
+        "$(plist_get "$plist" CFBundleShortVersionString)" \
+        "$(plist_get "$plist" CFBundleVersion)" \
+        "$(plist_get "$plist" WeChatBundleVersion)"
+}
+
 edit_bundle() {
     local app="$1"
     local plist="$app/Contents/Info.plist"
@@ -121,9 +131,6 @@ edit_bundle() {
     plist_set "$plist" CFBundleIdentifier "$BUNDLE_ID"
     plist_set "$plist" CFBundleName "$APP_NAME"
     plist_set "$plist" CFBundleDisplayName "$APP_NAME"
-    if [ "$(plist_get "$plist" CFBundleGetInfoString)" != "" ]; then
-        plist_set "$plist" CFBundleGetInfoString "$APP_NAME"
-    fi
 
     # 本地化的 InfoPlist.strings 会覆盖 Info.plist 里的名字（Dock 上显示的
     # “微信”就来自这里），必须一起改。
@@ -179,8 +186,12 @@ install_app() {
 
     if [ -e "$TARGET_APP" ]; then
         if [ "$force" -ne 1 ]; then
-            log "已安装：${TARGET_APP}（如需重建：$0 install --force）"
-            return 0
+            if [ -f "$TARGET_APP/Contents/Info.plist" ] &&
+                [ "$(app_version_key "$SOURCE_APP")" = "$(app_version_key "$TARGET_APP")" ]; then
+                log "已安装：${TARGET_APP}（如需重建：$0 install --force）"
+                return 0
+            fi
+            log "检测到版本不一致（源微信 $(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleShortVersionString)，工作微信 $(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)），将使用本机微信版本重新生成"
         fi
         is_running && die "work-wechat 正在运行，请先退出后再重建"
     fi
@@ -248,16 +259,13 @@ quit_app() {
 }
 
 launch_app() {
-    if [ ! -e "$TARGET_APP" ]; then
-        install_app 0
-    fi
-
     if is_running; then
         log "${APP_NAME} 已在运行，正在切换到它"
         open "$TARGET_APP" || die "无法激活：$TARGET_APP"
         return 0
     fi
 
+    install_app 0
     log "启动 ${APP_NAME}"
     open "$TARGET_APP" || die "启动失败：$TARGET_APP"
 }
@@ -276,6 +284,13 @@ status_app() {
         printf '（%s）\n' "$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString)"
         printf '  名称      %s\n' "$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleName)"
         printf '  bundle id %s\n' "$(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleIdentifier)"
+        if [ -f "$SOURCE_APP/Contents/Info.plist" ]; then
+            if [ "$(app_version_key "$SOURCE_APP")" = "$(app_version_key "$TARGET_APP")" ]; then
+                printf '  版本状态  与本机微信一致\n'
+            else
+                printf '  版本状态  与本机微信不一致（运行 ulw install 重新生成）\n'
+            fi
+        fi
     else
         printf '（未安装）\n'
         return 0
