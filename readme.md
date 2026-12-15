@@ -81,7 +81,9 @@ ULW_REPO_RAW="https://<你的镜像>/LamentWy/muti-wechat/main" bash install.sh 
    `com.tencent.xinWeChat.work`，把 `CFBundleName` / `CFBundleDisplayName`
    （包括 `en` / `zh-Hans` / `zh-Hant` 各语言的 `InfoPlist.strings`）改成
    `work-wechat`；
-3. 清掉 quarantine，用 `codesign --sign -` ad-hoc 重签并保留原 entitlements。
+3. 清掉 quarantine，移除 ad-hoc 签名不能携带的团队绑定 entitlements
+   （`com.apple.application-identifier`、`com.apple.developer.team-identifier`），
+   保留沙盒/摄像头/麦克风等其余 entitlements，再用 `codesign --sign -` ad-hoc 重签。
 
 独立 bundle id 让两份微信各自使用自己的沙盒数据目录
 （`~/Library/Containers/com.tencent.xinWeChat.work`），所以可以同时登录两个账号。
@@ -93,4 +95,7 @@ ULW_REPO_RAW="https://<你的镜像>/LamentWy/muti-wechat/main" bash install.sh 
   重新运行 `ulw install`（或 `./ulw`）会自动按新版重建；如果提示工作微信正在运行，
   先退出它再执行。聊天数据在独立容器里，不会被清掉。
 - 如果原版微信本身就提示版本过低，请先把原版微信升级到最新版，再重新运行 `ulw install`。
+- macOS 26/27 上如果旧版重签后的工作微信出现「应用程序无法打开」或
+  `Launchd job spawn failed`，更新 `ulw` 后重新运行 `ulw install` 会自动检测旧签名并重建；
+  如果原版微信来自 App Store，建议改用官网下载版本再双开。
 - 重签后系统会把它当成新的 app，麦克风和摄像头等权限需要重新授权一次。

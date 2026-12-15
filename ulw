@@ -21,6 +21,7 @@ PLIST_BUDDY="/usr/libexec/PlistBuddy"
 
 stage=""
 codesign_log=""
+entitlements_file=""
 
 log()  { printf '%s\n' "$*"; }
 die()  { printf 'ulw: %s\n' "$*" >&2; exit 1; }
@@ -28,7 +29,12 @@ die()  { printf 'ulw: %s\n' "$*" >&2; exit 1; }
 cleanup_stage() {
     if [ -n "$stage" ]; then
         rm -rf "$stage"
+    fi
+    if [ -n "$codesign_log" ]; then
         rm -f "$codesign_log"
+    fi
+    if [ -n "$entitlements_file" ]; then
+        rm -f "$entitlements_file"
     fi
 }
 trap cleanup_stage EXIT
@@ -123,6 +129,21 @@ app_version_key() {
         "$(plist_get "$plist" WeChatBundleVersion)"
 }
 
+app_needs_resign() {
+    local app="$1"
+    local info ent
+    info=$(codesign -dv "$app" 2>&1 || true)
+    case "$info" in
+        *"Signature=adhoc"*) ;;
+        *) return 1 ;;
+    esac
+    ent=$(codesign -d --entitlements :- "$app" 2>/dev/null || true)
+    case "$ent" in
+        *com.apple.application-identifier*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 edit_bundle() {
     local app="$1"
     local plist="$app/Contents/Info.plist"
@@ -157,14 +178,28 @@ copy_bundle() {
 
 sign_bundle() {
     local app="$1"
+    local sign_args=(--force --sign - --preserve-metadata=flags --timestamp=none)
+
     codesign_log="${app}.codesign.log"
-    if ! codesign --force --sign - --preserve-metadata=entitlements,flags \
-        --timestamp=none "$app" 2>"$codesign_log"; then
+    entitlements_file="${app}.entitlements.plist"
+    if codesign -d --entitlements :- "$app" >"$entitlements_file" 2>/dev/null &&
+        [ -s "$entitlements_file" ] &&
+        plutil -lint "$entitlements_file" >/dev/null 2>&1; then
+        "$PLIST_BUDDY" -c "Delete :com.apple.application-identifier" "$entitlements_file" >/dev/null 2>&1 || true
+        "$PLIST_BUDDY" -c "Delete :com.apple.developer.team-identifier" "$entitlements_file" >/dev/null 2>&1 || true
+        sign_args+=(--entitlements "$entitlements_file")
+    else
+        rm -f "$entitlements_file"
+        entitlements_file=""
+    fi
+
+    if ! codesign "${sign_args[@]}" "$app" 2>"$codesign_log"; then
         cat "$codesign_log" >&2
         die "重签失败：$app"
     fi
-    rm -f "$codesign_log"
+    rm -f "$codesign_log" "$entitlements_file"
     codesign_log=""
+    entitlements_file=""
     codesign --verify --deep --strict "$app" >/dev/null 2>&1 ||
         die "签名校验失败：$app"
 }
@@ -186,12 +221,16 @@ install_app() {
 
     if [ -e "$TARGET_APP" ]; then
         if [ "$force" -ne 1 ]; then
-            if [ -f "$TARGET_APP/Contents/Info.plist" ] &&
-                [ "$(app_version_key "$SOURCE_APP")" = "$(app_version_key "$TARGET_APP")" ]; then
+            if [ ! -f "$TARGET_APP/Contents/Info.plist" ]; then
+                log "检测到现有工作微信不完整，将重新生成：${TARGET_APP}"
+            elif [ "$(app_version_key "$SOURCE_APP")" != "$(app_version_key "$TARGET_APP")" ]; then
+                log "检测到版本不一致（源微信 $(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleShortVersionString)，工作微信 $(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString)），将使用本机微信版本重新生成"
+            elif app_needs_resign "$TARGET_APP"; then
+                log "检测到旧签名包含不兼容的团队标识 entitlements，将重新签名：${TARGET_APP}"
+            else
                 log "已安装：${TARGET_APP}（如需重建：$0 install --force）"
                 return 0
             fi
-            log "检测到版本不一致（源微信 $(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleShortVersionString)，工作微信 $(plist_get "$TARGET_APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)），将使用本机微信版本重新生成"
         fi
         is_running && die "work-wechat 正在运行，请先退出后再重建"
     fi
