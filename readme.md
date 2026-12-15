@@ -24,6 +24,22 @@
 ./install.sh               # 安装到 /usr/local/bin/ulw（不可写时安装到 ~/.local/bin/ulw）
 ```
 
+## 手动安装（一行命令）
+
+安装 `ulw` 并顺便生成工作微信（等价于安装命令后执行 `ulw install`）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash -s -- --with-app
+```
+
+只安装 `ulw` 命令本身（不复制微信）：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash
+```
+
+之后直接运行 `ulw` 即可安装（若尚未安装）并启动工作微信。
+
 ## 复制给 Agent 自动安装
 
 把下面这段内容整段复制给 agent（Claude Code、Codex、opencode 等），它会在本机完成安装：

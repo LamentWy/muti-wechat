@@ -4,7 +4,10 @@
 #
 # 用法：
 #   curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash
-#   ./install.sh
+#   curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash -s -- --with-app
+#   ./install.sh [--with-app]
+#
+# --with-app  安装 ulw 后顺便执行 ulw install 生成工作微信
 #
 # 环境变量（可选）：
 #   ULW_INSTALL_DIR  命令安装目录，默认 /usr/local/bin；不可写时使用 ~/.local/bin
@@ -17,6 +20,18 @@ SCRIPT_URL="${REPO_RAW}/ulw"
 
 log() { printf '%s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
+
+with_app=0
+for arg in "$@"; do
+    case "$arg" in
+        --with-app) with_app=1 ;;
+        -h|--help)
+            log "用法：install.sh [--with-app]"
+            exit 0
+            ;;
+        *) die "未知参数：$arg" ;;
+    esac
+done
 
 [ "$(uname -s)" = "Darwin" ] || die "仅支持 macOS"
 
@@ -55,4 +70,9 @@ case ":$PATH:" in
     *":$install_dir:"*) ;;
     *) log "提示：$install_dir 不在 PATH 中，请把它加入 PATH。" ;;
 esac
-log "下一步：运行 ulw install 安装工作微信。"
+
+if [ "$with_app" -eq 1 ]; then
+    "$install_dir/ulw" install
+else
+    log "下一步：运行 ulw install 安装工作微信。"
+fi
