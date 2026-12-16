@@ -1,10 +1,12 @@
 # 微信多开工具-个人用
 
-微信可双开即可，一个生活微信，一个工作微信。
+双开微信，一个生活微信，一个工作微信。
 
-使用 PlistBuddy 实现，工作微信的 application name 改为 work-wechat。
+使用 PlistBuddy 实现，实现原理见后文，工作微信的应用名为 work-wechat。
 
-目前仅支持本机(mbp)即可。
+目前仅在 Mid 2015 和 m3 机型和 4.x + 版本的桌面端微信上测试过。
+
+
 
 ## 用法
 
@@ -43,14 +45,6 @@ curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.s
 ```sh
 bash install.sh --with-app
 ```
-
-如果只拿到了 `install.sh`，可以指向一个能访问的镜像地址来下载 `ulw`：
-
-```sh
-ULW_REPO_RAW="https://<你的镜像>/LamentWy/muti-wechat/main" bash install.sh --with-app
-```
-
-之后直接运行 `ulw` 即可安装（若尚未安装）并启动工作微信。
 
 ## 复制给 Agent 自动安装
 
