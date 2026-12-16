@@ -11,36 +11,36 @@
 ## 用法
 
 ```sh
-./ulw                      # 安装（若尚未安装）并启动工作微信
-./ulw install              # 只安装
-./ulw install --force      # 重建（需先退出工作微信）
-./ulw launch               # 只启动
-./ulw status               # 查看安装与运行状态
-./ulw uninstall            # 删除工作微信，保留聊天数据
-./ulw uninstall --purge    # 连工作微信的数据一起删除
+./another-wechat                      # 安装（若尚未安装）并启动工作微信
+./another-wechat install              # 只安装
+./another-wechat install --force      # 重建（需先退出工作微信）
+./another-wechat launch               # 只启动
+./another-wechat status               # 查看安装与运行状态
+./another-wechat uninstall            # 删除工作微信，保留聊天数据
+./another-wechat uninstall --purge    # 连工作微信的数据一起删除
 ```
 
 想在任何目录直接使用：
 
 ```sh
-./install.sh               # 安装到 /usr/local/bin/ulw（不可写时安装到 ~/.local/bin/ulw）
+./install.sh               # 安装到 /usr/local/bin/another-wechat（不可写时安装到 ~/.local/bin/another-wechat）
 ```
 
 ## 手动安装（一行命令）
 
-安装 `ulw` 并顺便生成工作微信（等价于安装命令后执行 `ulw install`）：
+安装 `another-wechat` 并顺便生成工作微信（等价于安装命令后执行 `another-wechat install`）：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash -s -- --with-app
 ```
 
-只安装 `ulw` 命令本身（不复制微信）：
+只安装 `another-wechat` 命令本身（不复制微信）：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash
 ```
 
-如果连不上 GitHub，但能通过其他方式拿到 `install.sh`：把 `install.sh` 和 `ulw` 放在同一目录后执行：
+如果连不上 GitHub，但能通过其他方式拿到 `install.sh`：把 `install.sh` 和 `another-wechat` 放在同一目录后执行：
 
 ```sh
 bash install.sh --with-app
@@ -51,19 +51,19 @@ bash install.sh --with-app
 把下面这段内容整段复制给 agent（Claude Code、Codex、opencode 等），它会在本机完成安装：
 
 ```text
-请在这台 Mac 上帮我自动安装「微信多开工具 ulw」，按以下步骤执行：
+请在这台 Mac 上帮我自动安装「微信多开工具 another-wechat」，按以下步骤执行：
 
-1. 运行命令安装 ulw 命令本身：
+1. 运行命令安装 another-wechat 命令本身：
    curl -fsSL https://raw.githubusercontent.com/LamentWy/muti-wechat/main/install.sh | bash
    记下输出里的安装路径；如果该目录不在 PATH 中，后续命令改用该绝对路径。
-2. 运行 `ulw install`（或绝对路径）安装工作微信。
-3. 运行 `ulw status` 检查并汇报：ulw 安装路径、工作微信是否已安装，以及数据目录。
+2. 运行 `another-wechat install`（或绝对路径）安装工作微信。
+3. 运行 `another-wechat status` 检查并汇报：another-wechat 安装路径、工作微信是否已安装，以及数据目录。
 
 约束：
 - 仅支持 macOS，且必须先存在 /Applications/WeChat.app；如果不存在，请停止并告诉我。
 - 不要修改或删除原版 /Applications/WeChat.app。
 - 不要使用 `--force` 或 `--purge`，除非我明确要求。
-- 如果 `ulw status` 显示工作微信已安装，不要重新复制，直接汇报状态。
+- 如果 `another-wechat status` 显示工作微信已安装，不要重新复制，直接汇报状态。
 - 任何步骤失败就停止并说明原因，不要猜测或绕过。
 ```
 
@@ -88,10 +88,10 @@ bash install.sh --with-app
 
 - 首次启动工作微信需要扫码登录。
 - 工作微信会跟随本机 `/Applications/WeChat.app` 的版本号：本机微信更新后，
-  重新运行 `ulw install`（或 `./ulw`）会自动按新版重建；如果提示工作微信正在运行，
+  重新运行 `another-wechat install`（或 `./another-wechat`）会自动按新版重建；如果提示工作微信正在运行，
   先退出它再执行。聊天数据在独立容器里，不会被清掉。
-- 如果原版微信本身就提示版本过低，请先把原版微信升级到最新版，再重新运行 `ulw install`。
+- 如果原版微信本身就提示版本过低，请先把原版微信升级到最新版，再重新运行 `another-wechat install`。
 - macOS 26/27 上如果旧版重签后的工作微信出现「应用程序无法打开」、
-  `Launchd job spawn failed`，或 dyld 报 `different Team IDs`，更新 `ulw` 后重新运行
-  `ulw install` 会自动检测旧签名并重建。
+  `Launchd job spawn failed`，或 dyld 报 `different Team IDs`，更新 `another-wechat` 后重新运行
+  `another-wechat install` 会自动检测旧签名并重建。
 - 重签后系统会把它当成新的 app，麦克风和摄像头等权限需要重新授权一次。

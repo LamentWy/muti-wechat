@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# ulw - macOS 微信双开工具（个人用）
+# another-wechat - macOS 微信双开工具（个人用）
 #
 # 做法：把 /Applications/WeChat.app 复制成一份工作微信，用 PlistBuddy 把
 # application name 改成 work-wechat，并给它独立的 bundle id，最后 ad-hoc
@@ -12,10 +12,10 @@ set -euo pipefail
 
 VERSION="0.1.0"
 
-SOURCE_APP="${ULW_SOURCE:-/Applications/WeChat.app}"
-TARGET_APP="${ULW_TARGET:-/Applications/WeChat-Work.app}"
-APP_NAME="${ULW_NAME:-work-wechat}"
-BUNDLE_ID="${ULW_BUNDLE_ID:-com.tencent.xinWeChat.work}"
+SOURCE_APP="${ANOTHER_WECHAT_SOURCE:-/Applications/WeChat.app}"
+TARGET_APP="${ANOTHER_WECHAT_TARGET:-/Applications/WeChat-Work.app}"
+APP_NAME="${ANOTHER_WECHAT_NAME:-work-wechat}"
+BUNDLE_ID="${ANOTHER_WECHAT_BUNDLE_ID:-com.tencent.xinWeChat.work}"
 
 PLIST_BUDDY="/usr/libexec/PlistBuddy"
 
@@ -24,7 +24,7 @@ codesign_log=""
 entitlements_file=""
 
 log()  { printf '%s\n' "$*"; }
-die()  { printf 'ulw: %s\n' "$*" >&2; exit 1; }
+die()  { printf 'another-wechat: %s\n' "$*" >&2; exit 1; }
 
 cleanup_stage() {
     if [ -n "$stage" ]; then
@@ -48,15 +48,15 @@ purge_path() {
 
 usage() {
     cat <<EOF
-ulw ${VERSION} - macOS 微信双开（个人用）
+another-wechat ${VERSION} - macOS 微信双开（个人用）
 
 用法：
-  ulw                       安装（若尚未安装）并启动工作微信
-  ulw install [--force]     复制 WeChat.app 并改名为 work-wechat
-  ulw launch                启动工作微信（未安装则先安装）
-  ulw status                查看安装与运行状态
-  ulw uninstall [--purge]   退出并删除工作微信；--purge 同时删除它的数据
-  ulw help                  显示本帮助
+  another-wechat                       安装（若尚未安装）并启动工作微信
+  another-wechat install [--force]     复制 WeChat.app 并改名为 work-wechat
+  another-wechat launch                启动工作微信（未安装则先安装）
+  another-wechat status                查看安装与运行状态
+  another-wechat uninstall [--purge]   退出并删除工作微信；--purge 同时删除它的数据
+  another-wechat help                  显示本帮助
 
 安装做了什么：
   ${SOURCE_APP}
@@ -65,10 +65,10 @@ ulw ${VERSION} - macOS 微信双开（个人用）
   把 CFBundleIdentifier 改为 ${BUNDLE_ID}，然后 ad-hoc 重签。
 
 环境变量（可选，主要用于测试）：
-  ULW_SOURCE     源 app，默认 ${SOURCE_APP}
-  ULW_TARGET     目标 app，默认 ${TARGET_APP}
-  ULW_NAME       显示名称，默认 ${APP_NAME}
-  ULW_BUNDLE_ID  目标 bundle id，默认 ${BUNDLE_ID}
+  ANOTHER_WECHAT_SOURCE     源 app，默认 ${SOURCE_APP}
+  ANOTHER_WECHAT_TARGET     目标 app，默认 ${TARGET_APP}
+  ANOTHER_WECHAT_NAME       显示名称，默认 ${APP_NAME}
+  ANOTHER_WECHAT_BUNDLE_ID  目标 bundle id，默认 ${BUNDLE_ID}
 EOF
 }
 
@@ -93,11 +93,11 @@ resolve_path() {
 
 validate_settings() {
     case "$APP_NAME" in
-        ""|*[[:space:]]*) die "ULW_NAME 不能为空或包含空白字符：$APP_NAME" ;;
-        *'"'*|*'\\'*) die "ULW_NAME 不能包含引号或反斜杠：$APP_NAME" ;;
+        ""|*[[:space:]]*) die "ANOTHER_WECHAT_NAME 不能为空或包含空白字符：$APP_NAME" ;;
+        *'"'*|*'\\'*) die "ANOTHER_WECHAT_NAME 不能包含引号或反斜杠：$APP_NAME" ;;
     esac
     case "$BUNDLE_ID" in
-        ""|*[!A-Za-z0-9.-]*) die "ULW_BUNDLE_ID 只能包含字母、数字、点、连字符：$BUNDLE_ID" ;;
+        ""|*[!A-Za-z0-9.-]*) die "ANOTHER_WECHAT_BUNDLE_ID 只能包含字母、数字、点、连字符：$BUNDLE_ID" ;;
     esac
 }
 
@@ -318,7 +318,7 @@ launch_app() {
 }
 
 status_app() {
-    log "ulw ${VERSION}"
+    log "another-wechat ${VERSION}"
     printf '源微信      %s' "$SOURCE_APP"
     if [ -f "$SOURCE_APP/Contents/Info.plist" ]; then
         printf '（%s）\n' "$(plist_get "$SOURCE_APP/Contents/Info.plist" CFBundleShortVersionString)"
@@ -335,7 +335,7 @@ status_app() {
             if [ "$(app_version_key "$SOURCE_APP")" = "$(app_version_key "$TARGET_APP")" ]; then
                 printf '  版本状态  与本机微信一致\n'
             else
-                printf '  版本状态  与本机微信不一致（运行 ulw install 重新生成）\n'
+                printf '  版本状态  与本机微信不一致（运行 another-wechat install 重新生成）\n'
             fi
         fi
     else
@@ -414,7 +414,7 @@ main() {
             usage
             ;;
         version|-V|--version)
-            log "ulw ${VERSION}"
+            log "another-wechat ${VERSION}"
             ;;
         *)
             usage >&2
